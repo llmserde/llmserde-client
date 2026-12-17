@@ -1,0 +1,293 @@
+name: CI
+
+permissions:
+  contents: read
+
+on:
+  push:
+  pull_request:
+
+# CI checks out and verifies immutable siblings from release/manifest.json.
+
+# llmserde-client needs three siblings on disk. `llmserde` and
+# `llmserde-providers` are direct path dependencies; `llmserde-jsonschema` is
+# an optional path dependency of `llmserde-providers`, and cargo reads the
+# manifest of an optional path dependency whether or not the feature enabling
+# it is on -- so resolution fails without it even though nothing links it.
+# Public sibling checkouts use the read-only job token and immutable refs.
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The default is `openai` alone, so the matrix has to cover a build with
+        # no provider at all (only the generic client is exposed) and one with
+        # every provider, which are the two shapes that break independently.
+        features:
+          - ""
+          - "all-providers"
+          - "anthropic,google"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          path: llmserde-client
+      - name: Validate frozen CI inputs
+        id: plan
+        working-directory: llmserde-client
+        run: python3 scripts/ci-siblings.py
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          repository: llmserde/llmserde
+          path: llmserde
+          ref: ${{ fromJSON(steps.plan.outputs.refs)['llmserde'] }}
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          repository: llmserde/llmserde-providers
+          path: llmserde-providers
+          ref: ${{ fromJSON(steps.plan.outputs.refs)['llmserde-providers'] }}
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          repository: llmserde/llmserde-jsonschema
+          path: llmserde-jsonschema
+          ref: ${{ fromJSON(steps.plan.outputs.refs)['llmserde-jsonschema'] }}
+      - name: Verify checked out sibling identities
+        working-directory: llmserde-client
+        run: python3 scripts/ci-siblings.py --check-siblings
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        with:
+          workspaces: llmserde-client
+      - name: Test
+        working-directory: llmserde-client
+        run: |
+          if [ -n "${{ matrix.features }}" ]; then
+            cargo test --locked --features "${{ matrix.features }}"
+          else
+            cargo test --locked
+          fi
+      - name: Clippy
+        working-directory: llmserde-client
+        run: |
+          if [ -n "${{ matrix.features }}" ]; then
+            cargo clippy --locked --features "${{ matrix.features }}" --all-targets -- -D warnings
+          else
+            cargo clippy --locked --all-targets -- -D warnings
+          fi
+      - name: Doc
+        working-directory: llmserde-client
+        run: cargo doc --locked --no-deps --all-features
+
+  no-providers:
+    name: No provider feature
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          path: llmserde-client
+      - name: Validate frozen CI inputs
+        id: plan
+        working-directory: llmserde-client
+        run: python3 scripts/ci-siblings.py
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          repository: llmserde/llmserde
+          path: llmserde
+          ref: ${{ fromJSON(steps.plan.outputs.refs)['llmserde'] }}
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          repository: llmserde/llmserde-providers
+          path: llmserde-providers
+          ref: ${{ fromJSON(steps.plan.outputs.refs)['llmserde-providers'] }}
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          repository: llmserde/llmserde-jsonschema
+          path: llmserde-jsonschema
+          ref: ${{ fromJSON(steps.plan.outputs.refs)['llmserde-jsonschema'] }}
+      - name: Verify checked out sibling identities
+        working-directory: llmserde-client
+        run: python3 scripts/ci-siblings.py --check-siblings
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        with:
+          workspaces: llmserde-client
+      # With no provider feature the crate is the generic client and the
+      # transport plumbing. Every helper reachable only from a provider module
+      # becomes dead code here, which is exactly the build that catches an
+      # import or a `cfg` in the wrong place.
+      - name: Test with no default features
+        working-directory: llmserde-client
+        run: cargo test --locked --no-default-features
+      - name: Clippy with no default features
+        working-directory: llmserde-client
+        run: cargo clippy --locked --no-default-features --all-targets -- -D warnings
+
+      - name: Test Responses independently
+        working-directory: llmserde-client
+        run: cargo test --locked --no-default-features --features openai-responses
+      - name: Clippy for Responses independently
+        working-directory: llmserde-client
+        run: cargo clippy --locked --no-default-features --features openai-responses --all-targets -- -D warnings
+
+  fmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          path: llmserde-client
+      - name: Validate frozen CI inputs
+        id: plan
+        working-directory: llmserde-client
+        run: python3 scripts/ci-siblings.py
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          repository: llmserde/llmserde
+          path: llmserde
+          ref: ${{ fromJSON(steps.plan.outputs.refs)['llmserde'] }}
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          repository: llmserde/llmserde-providers
+          path: llmserde-providers
+          ref: ${{ fromJSON(steps.plan.outputs.refs)['llmserde-providers'] }}
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          repository: llmserde/llmserde-jsonschema
+          path: llmserde-jsonschema
+          ref: ${{ fromJSON(steps.plan.outputs.refs)['llmserde-jsonschema'] }}
+      - name: Verify checked out sibling identities
+        working-directory: llmserde-client
+        run: python3 scripts/ci-siblings.py --check-siblings
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0
+        with:
+          toolchain: stable
+          components: rustfmt
+      # `cargo fmt` shells out to `cargo metadata`, which resolves the sibling
+      # path dependencies before rustfmt sees a single file. Without them on
+      # disk it fails with "failed to load manifest for dependency" -- a
+      # formatting job that cannot format, reported as a formatting failure.
+      - name: Format
+        working-directory: llmserde-client
+        run: cargo fmt --all --check
+
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          path: llmserde-client
+      - name: Validate frozen CI inputs
+        id: plan
+        working-directory: llmserde-client
+        run: python3 scripts/ci-siblings.py
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          repository: llmserde/llmserde
+          path: llmserde
+          ref: ${{ fromJSON(steps.plan.outputs.refs)['llmserde'] }}
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          repository: llmserde/llmserde-providers
+          path: llmserde-providers
+          ref: ${{ fromJSON(steps.plan.outputs.refs)['llmserde-providers'] }}
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          repository: llmserde/llmserde-jsonschema
+          path: llmserde-jsonschema
+          ref: ${{ fromJSON(steps.plan.outputs.refs)['llmserde-jsonschema'] }}
+      - name: Verify checked out sibling identities
+        working-directory: llmserde-client
+        run: python3 scripts/ci-siblings.py --check-siblings
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0
+        with:
+          toolchain: "1.88"
+      # MSRV is a promise to consumers, who resolve only normal dependencies.
+      # Dev-dependencies deliberately do not constrain it, so this gate builds
+      # rather than tests.
+      - name: Build on MSRV
+        working-directory: llmserde-client
+        run: cargo build --locked --all-features
+
+  supply-chain:
+    runs-on: ubuntu-latest
+    steps:
+      # cargo-deny resolves the dependency graph, so the sibling path
+      # dependencies must be present exactly as they are for the other jobs.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          path: llmserde-client
+      - name: Validate frozen CI inputs
+        id: plan
+        working-directory: llmserde-client
+        run: python3 scripts/ci-siblings.py
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          repository: llmserde/llmserde
+          path: llmserde
+          ref: ${{ fromJSON(steps.plan.outputs.refs)['llmserde'] }}
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          repository: llmserde/llmserde-providers
+          path: llmserde-providers
+          ref: ${{ fromJSON(steps.plan.outputs.refs)['llmserde-providers'] }}
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          repository: llmserde/llmserde-jsonschema
+          path: llmserde-jsonschema
+          ref: ${{ fromJSON(steps.plan.outputs.refs)['llmserde-jsonschema'] }}
+      - name: Verify checked out sibling identities
+        working-directory: llmserde-client
+        run: python3 scripts/ci-siblings.py --check-siblings
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0
+        with:
+          toolchain: stable
+      # This crate is the family's only HTTP dependency, so it is the one whose
+      # licence and advisory surface actually grows: reqwest, rustls and the
+      # whole TLS tree land here and nowhere else.
+      - name: cargo-deny
+        uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2
+        with:
+          command: --all-features check
+          arguments: ""
+          manifest-path: llmserde-client/Cargo.toml
+
+  workflows:
+    name: Workflow files lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      # A workflow GitHub cannot parse is not a failing run -- it is declined,
+      # so every gate inside it silently stops existing. actionlint checks the
+      # expression grammar and the `run:` scripts, which a YAML load does not.
+      #
+      # `workflow-lint.yml` runs the same script from a separate file, so
+      # breaking either one leaves the other watching.
+      - run: .github/lint-workflows.sh
+      - name: Release plan validator regressions
+        run: python3 scripts/test_release.py

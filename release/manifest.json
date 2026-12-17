@@ -1,0 +1,18 @@
+{
+  "format_version": 1,
+  "version": "0.1.0",
+  "siblings": {
+    "llmserde": {
+      "sha": "7b8dbdc449efbe70ca2e1aac9c3f2b8b713c3c97",
+      "version": "0.1.0"
+    },
+    "llmserde-providers": {
+      "sha": "a37bddbb9c24efdf77be5d6f1adc5d1c492e977f",
+      "version": "0.1.0"
+    },
+    "llmserde-jsonschema": {
+      "sha": "f47938dc2ba89cb6c17ab1df7f60365f776962f6",
+      "version": "0.1.0"
+    }
+  }
+}

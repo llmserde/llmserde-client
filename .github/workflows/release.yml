@@ -1,0 +1,192 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      refs: ${{ steps.plan.outputs.refs }}
+      version: ${{ steps.plan.outputs.version }}
+      python_version: ${{ steps.plan.outputs.python_version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: Validate tagged release plan
+        id: plan
+        run: python scripts/verify-release.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-source-manifest
+          path: release-resolved.json
+
+  verify:
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          path: llmserde-client
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          repository: llmserde/llmserde
+          path: llmserde
+          ref: ${{ fromJSON(needs.prepare.outputs.refs)['llmserde'] }}
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          repository: llmserde/llmserde-providers
+          path: llmserde-providers
+          ref: ${{ fromJSON(needs.prepare.outputs.refs)['llmserde-providers'] }}
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          repository: llmserde/llmserde-jsonschema
+          path: llmserde-jsonschema
+          ref: ${{ fromJSON(needs.prepare.outputs.refs)['llmserde-jsonschema'] }}
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0
+        with:
+          toolchain: stable
+      - name: Verify frozen source set and package
+        working-directory: llmserde-client
+        run: |
+          python3 scripts/verify-release.py --check-siblings
+          cargo test --locked --all-features
+          cargo clippy --locked --all-features --all-targets -- -D warnings
+          cargo fmt --all --check
+          rustup toolchain install 1.88 --profile minimal
+          cargo +1.88 build --locked --all-features
+          cargo package --locked
+          mkdir -p packaged
+          tar -xzf "target/package/llmserde-client-${VERSION}.crate" -C packaged
+          cargo build --locked --all-features --manifest-path "packaged/llmserde-client-${VERSION}/Cargo.toml"
+          cargo test --locked --all-features --manifest-path "packaged/llmserde-client-${VERSION}/Cargo.toml"
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: verified-crate
+          path: llmserde-client/target/package/*.crate
+
+  publish:
+    needs: [prepare, verify]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          path: llmserde-client
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          repository: llmserde/llmserde
+          path: llmserde
+          ref: ${{ fromJSON(needs.prepare.outputs.refs)['llmserde'] }}
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          repository: llmserde/llmserde-providers
+          path: llmserde-providers
+          ref: ${{ fromJSON(needs.prepare.outputs.refs)['llmserde-providers'] }}
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          repository: llmserde/llmserde-jsonschema
+          path: llmserde-jsonschema
+          ref: ${{ fromJSON(needs.prepare.outputs.refs)['llmserde-jsonschema'] }}
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0
+        with:
+          toolchain: stable
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: verified-crate
+          path: verified
+      - name: Confirm the publish archive matches verification
+        working-directory: llmserde-client
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          cargo package --locked
+          cmp "target/package/llmserde-client-${VERSION}.crate" "../verified/llmserde-client-${VERSION}.crate"
+      - uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
+        id: auth
+      - run: cargo publish --locked
+        working-directory: llmserde-client
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+
+  sbom:
+    name: SBOM and provenance
+    needs: [prepare, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          path: llmserde-client
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          repository: llmserde/llmserde
+          path: llmserde
+          ref: ${{ fromJSON(needs.prepare.outputs.refs)['llmserde'] }}
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          repository: llmserde/llmserde-providers
+          path: llmserde-providers
+          ref: ${{ fromJSON(needs.prepare.outputs.refs)['llmserde-providers'] }}
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          repository: llmserde/llmserde-jsonschema
+          path: llmserde-jsonschema
+          ref: ${{ fromJSON(needs.prepare.outputs.refs)['llmserde-jsonschema'] }}
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0
+        with:
+          toolchain: stable
+      # A CycloneDX SBOM lists every crate that ends up in the build, so a
+      # downstream advisory can be matched against a release without rebuilding
+      # it. Published as a release asset rather than kept internally.
+      - name: Generate CycloneDX SBOM
+        working-directory: llmserde-client
+        run: |
+          cargo install cargo-cyclonedx --version 0.5.9 --locked
+          cargo cyclonedx --format json --all-features
+          mkdir -p dist
+          find . -name '*.cdx.json' -not -path './dist/*' -exec cp {} dist/ \;
+          ls -l dist
+      - name: Checksums
+        working-directory: llmserde-client/dist
+        run: sha256sum -- * > SHA256SUMS
+      # Signed provenance binding these artifacts to this workflow run, so a
+      # consumer can verify where they came from.
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: llmserde-client/dist/*
+      - name: Attach to the release
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          files: llmserde-client/dist/*
