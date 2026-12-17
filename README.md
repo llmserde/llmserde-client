@@ -1,7 +1,8 @@
 # llmserde-client
 
-> **Public source for 0.1.0.** Build from the sibling checkouts in
-> [the contribution guide](CONTRIBUTING.md). Publication to crates.io is pending.
+> **Version 0.1.0.** Check the [release record](https://llmserde.org/launch.html)
+> for crates.io availability or build from the sibling checkouts in
+> [the contribution guide](https://github.com/llmserde/llmserde-client/blob/main/CONTRIBUTING.md).
 
 **`llmserde-client` executes canonical `llmserde` requests against model
 providers. It owns transport, not orchestration.**

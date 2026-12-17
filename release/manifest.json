@@ -3,15 +3,15 @@
   "version": "0.1.0",
   "siblings": {
     "llmserde": {
-      "sha": "7b8dbdc449efbe70ca2e1aac9c3f2b8b713c3c97",
+      "sha": "46c2d8de99c0f3764519215c37d1ddd41b83ac1a",
       "version": "0.1.0"
     },
     "llmserde-providers": {
-      "sha": "a37bddbb9c24efdf77be5d6f1adc5d1c492e977f",
+      "sha": "9a772fe13f0c9cf45cf25f31441b646fd666964d",
       "version": "0.1.0"
     },
     "llmserde-jsonschema": {
-      "sha": "f47938dc2ba89cb6c17ab1df7f60365f776962f6",
+      "sha": "5414f2de7d52ad9ee764d1b76f7cbecde501a4c4",
       "version": "0.1.0"
     }
   }
