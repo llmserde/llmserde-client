@@ -1,0 +1,8 @@
+{
+  "model": "fixture-model",
+  "base_url": "https://api.openai.com/v1",
+  "path": "/chat/completions",
+  "store": false,
+  "allowed_request_model": "fixture-model",
+  "refused_request_model": "other-model"
+}
