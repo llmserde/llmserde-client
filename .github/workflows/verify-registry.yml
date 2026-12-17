@@ -1,0 +1,76 @@
+name: Verify published 0.1.0
+
+# The first tag workflow extracted a crate under its source workspace.
+# Recheck the immutable registry archive in a standalone directory. This
+# workflow cannot publish packages, edit tags or attach release assets.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: refs/tags/v0.1.0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0
+        with:
+          toolchain: stable
+      - name: Match the published checksum and tagged Git commit
+        env:
+          SOURCE_SHA: '8b936128f0b167a1deadf50c0ed981c5ad008c18'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --retry 4 --retry-all-errors \
+            https://static.crates.io/crates/llmserde-client/llmserde-client-0.1.0.crate -o package.crate
+          echo '715c5c366055c4f79eacf59dc5036c07aa6fe521999ade0e40f58c91e0d76620  package.crate' | sha256sum --check
+          tar -xzf package.crate
+          jq -e --arg sha "$SOURCE_SHA" '.git.sha1 == $sha and .git.dirty != true' \
+            llmserde-client-0.1.0/.cargo_vcs_info.json
+      - name: Build and test the isolated registry package
+        run: |
+          cd "$RUNNER_TEMP/llmserde-client-0.1.0"
+          cargo build --locked --all-features
+          cargo test --locked --all-features
+      - name: Generate the registry package SBOM
+        run: |
+          set -euo pipefail
+          cargo install cargo-cyclonedx --version 0.5.9 --locked
+          cd "$RUNNER_TEMP/llmserde-client-0.1.0"
+          cp Cargo.lock "$RUNNER_TEMP/original.lock"
+          cargo cyclonedx --format json --all-features
+          cmp Cargo.lock "$RUNNER_TEMP/original.lock"
+          mkdir -p "$RUNNER_TEMP/assets"
+          cp ./*.cdx.json "$RUNNER_TEMP/assets/"
+          cd "$RUNNER_TEMP/assets"
+          sha256sum -- * > SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: verified-assets
+          path: ${{ runner.temp }}/assets
+          if-no-files-found: error
+
+  attest:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: verified-assets
+          path: assets
+      - name: Check the release file digests
+        working-directory: assets
+        run: sha256sum --check SHA256SUMS
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: assets/*
