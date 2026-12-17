@@ -30,7 +30,7 @@ jobs:
           - "all-providers"
           - "anthropic,google"
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           path: llmserde-client
@@ -38,19 +38,19 @@ jobs:
         id: plan
         working-directory: llmserde-client
         run: python3 scripts/ci-siblings.py
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           repository: llmserde/llmserde
           path: llmserde
           ref: ${{ fromJSON(steps.plan.outputs.refs)['llmserde'] }}
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           repository: llmserde/llmserde-providers
           path: llmserde-providers
           ref: ${{ fromJSON(steps.plan.outputs.refs)['llmserde-providers'] }}
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           repository: llmserde/llmserde-jsonschema
@@ -89,7 +89,7 @@ jobs:
     name: No provider feature
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           path: llmserde-client
@@ -97,19 +97,19 @@ jobs:
         id: plan
         working-directory: llmserde-client
         run: python3 scripts/ci-siblings.py
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           repository: llmserde/llmserde
           path: llmserde
           ref: ${{ fromJSON(steps.plan.outputs.refs)['llmserde'] }}
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           repository: llmserde/llmserde-providers
           path: llmserde-providers
           ref: ${{ fromJSON(steps.plan.outputs.refs)['llmserde-providers'] }}
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           repository: llmserde/llmserde-jsonschema
@@ -145,7 +145,7 @@ jobs:
   fmt:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           path: llmserde-client
@@ -153,19 +153,19 @@ jobs:
         id: plan
         working-directory: llmserde-client
         run: python3 scripts/ci-siblings.py
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           repository: llmserde/llmserde
           path: llmserde
           ref: ${{ fromJSON(steps.plan.outputs.refs)['llmserde'] }}
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           repository: llmserde/llmserde-providers
           path: llmserde-providers
           ref: ${{ fromJSON(steps.plan.outputs.refs)['llmserde-providers'] }}
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           repository: llmserde/llmserde-jsonschema
@@ -189,7 +189,7 @@ jobs:
   msrv:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           path: llmserde-client
@@ -197,19 +197,19 @@ jobs:
         id: plan
         working-directory: llmserde-client
         run: python3 scripts/ci-siblings.py
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           repository: llmserde/llmserde
           path: llmserde
           ref: ${{ fromJSON(steps.plan.outputs.refs)['llmserde'] }}
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           repository: llmserde/llmserde-providers
           path: llmserde-providers
           ref: ${{ fromJSON(steps.plan.outputs.refs)['llmserde-providers'] }}
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           repository: llmserde/llmserde-jsonschema
@@ -233,7 +233,7 @@ jobs:
     steps:
       # cargo-deny resolves the dependency graph, so the sibling path
       # dependencies must be present exactly as they are for the other jobs.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           path: llmserde-client
@@ -241,19 +241,19 @@ jobs:
         id: plan
         working-directory: llmserde-client
         run: python3 scripts/ci-siblings.py
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           repository: llmserde/llmserde
           path: llmserde
           ref: ${{ fromJSON(steps.plan.outputs.refs)['llmserde'] }}
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           repository: llmserde/llmserde-providers
           path: llmserde-providers
           ref: ${{ fromJSON(steps.plan.outputs.refs)['llmserde-providers'] }}
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           repository: llmserde/llmserde-jsonschema
@@ -279,7 +279,7 @@ jobs:
     name: Workflow files lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # A workflow GitHub cannot parse is not a failing run -- it is declined,
