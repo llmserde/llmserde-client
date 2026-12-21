@@ -1,11 +1,34 @@
 # llmserde-client
 
-> **Version 0.1.0.** Check the [release record](https://llmserde.org/launch.html)
-> for crates.io availability or build from the sibling checkouts in
-> [the contribution guide](https://github.com/llmserde/llmserde-client/blob/main/CONTRIBUTING.md).
+LLMSerde parses untrusted LLM output into typed objects with an audit report.
 
-**`llmserde-client` executes canonical `llmserde` requests against model
-providers. It owns transport, not orchestration.**
+Send canonical requests to model providers over HTTP. The example inspects local configuration without sending a request or using an API key.
+
+## Install
+
+In a Rust project, add the [published crate](https://crates.io/crates/llmserde-client/0.1.0).
+
+```sh
+cargo add 'llmserde-client@=0.1.0'
+```
+
+Save this as `src/main.rs` and run `cargo run`.
+
+```rust
+use llmserde_client::{OpenAiClient, ProviderClient};
+
+fn main() {
+    let url = "http://127.0.0.1:8080/v1";
+    let client = OpenAiClient::openai_compatible(url).unwrap();
+    let config = client.configuration().unwrap();
+    assert!(!config.credential_present);
+    println!("{} at {}", client.wire_surface(), config.base_url);
+}
+```
+
+[API documentation](https://docs.rs/llmserde-client/0.1.0/llmserde_client/) · [LLMSerde quickstarts](https://llmserde.org/getting-started.html)
+
+## Calling a model
 
 The rest of the family stops one step short of a model call. [`llmserde`] makes
 JSON acceptance and SSE framing inspectable. [`llmserde-providers`] turns a canonical
