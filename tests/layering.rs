@@ -1,15 +1,8 @@
-//! The architectural guard this crate exists to make enforceable.
-//!
-//! `llmserde-providers` is the format and conversion layer, and its shipped
-//! library must stay free of HTTP. Before this crate existed that boundary was
-//! asserted from inside a consumer's runtime, which meant the rule lived in a
-//! consumer rather than next to the transport it is about. It lives here now:
-//! this crate *is* the place networking is allowed, so it is the right place to
-//! assert that networking is nowhere else.
+//! Enforce the dependency boundary between wire conversion, HTTP and applications.
 
 use std::path::Path;
 
-/// Transport crates that have no business in a conversion layer.
+/// HTTP and WebSocket dependencies excluded from provider conversion.
 const TRANSPORT_CRATES: &[&str] = &[
     "reqwest",
     "hyper",
@@ -74,9 +67,7 @@ fn the_conversion_layer_takes_no_transport_dependency() {
 
 #[test]
 fn this_crate_does_not_depend_on_an_orchestration_layer() {
-    // The line the crate's own README draws, made checkable. Anything that
-    // composes model calls into application behaviour sits above transport, and
-    // a dependency in this direction would invert the layering silently.
+    // Applications may depend on the client. A reverse dependency would create a cycle.
     let manifest = std::fs::read_to_string("Cargo.toml").expect("read our own manifest");
     let dependencies = runtime_dependencies(&manifest);
 

@@ -1,11 +1,8 @@
 //! Google's Gemini / Generative Language API.
 //!
-//! Gemini puts the model *and* the streaming mode in the URL path
-//! (`models/{model}:generateContent` against
-//! `models/{model}:streamGenerateContent?alt=sse`) rather than in the body, so
-//! its URL is built per call instead of once at construction. That is the whole
-//! reason this is not a
-//! [`ChatCompletionsClient`](crate::ChatCompletionsClient).
+//! Gemini encodes the model and streaming mode in the URL. Build it on
+//! each call to select `models/{model}:generateContent` or
+//! `models/{model}:streamGenerateContent?alt=sse`.
 
 use std::time::Duration;
 

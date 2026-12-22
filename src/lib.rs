@@ -3,18 +3,12 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 //! # llmserde-client
 //!
-//! **`llmserde-client` executes canonical `llmserde` requests against model
-//! providers. It owns transport, not orchestration.**
+//! Send a [`ChatRequest`] over HTTP and receive a [`ChatResponse`] or stream
+//! of [`ChatStreamChunk`](llmserde_providers::types::ChatStreamChunk) values.
+//! [`llmserde-providers`](https://docs.rs/llmserde-providers) handles wire formats.
+//! To parse text from the reply, use [`llmserde`](https://docs.rs/llmserde).
 //!
-//! The rest of the family stops one step short of a model call:
-//! [`llmserde`](https://docs.rs/llmserde) makes JSON acceptance and SSE framing
-//! inspectable, and
-//! [`llmserde-providers`](https://docs.rs/llmserde-providers) turns a canonical
-//! [`ChatRequest`] into whatever a given vendor wants to receive and turns the
-//! answer back. Neither of them speaks HTTP, deliberately. This crate is the
-//! step between: it takes the native body the adapter produced, sends it, and
-//! hands back a canonical [`ChatResponse`] or a stream of
-//! [`ChatStreamChunk`](llmserde_providers::types::ChatStreamChunk).
+//! This example uses the default `openai` feature and a Tokio runtime.
 //!
 //! ```no_run
 //! # #[cfg(feature = "openai")]
@@ -26,7 +20,7 @@
 //! let client = OpenAiClient::openai(std::env::var("OPENAI_API_KEY")?)?;
 //!
 //! let request = ChatRequest {
-//!     model: "gpt-4o-mini".into(),
+//!     model: std::env::var("OPENAI_MODEL")?,
 //!     messages: vec![Message {
 //!         role: Role::User,
 //!         content: Content::Text("Say hello.".into()),
@@ -41,8 +35,7 @@
 //! # }
 //! ```
 //!
-//! Streaming is the same call with a different name, and yields canonical
-//! chunks in arrival order:
+//! For streaming, call `chat_stream` instead of `chat` and read each chunk in order.
 //!
 //! ```no_run
 //! # #[cfg(feature = "openai")]
@@ -60,40 +53,27 @@
 //! # }
 //! ```
 //!
-//! ## What this crate does not do
+//! ## Application responsibilities
 //!
-//! The boundary is the point of the crate, so it is worth stating as a list.
-//! None of the following is here, and none of it is planned:
+//! The caller selects the model, manages conversation state and tools, and
+//! decides when a retry is safe. [`ClientError::should_retry`] classifies errors.
+//! [`ClientError::retry_after`] exposes the server's suggested delay.
 //!
-//! - **Retry loops and backoff.** [`ClientError::should_retry`] classifies a
-//!   failure and [`ClientError::retry_after`] reports what the provider asked
-//!   for. Deciding how long to wait, how many times, and whether the operation
-//!   is safe to repeat is the caller's, because only the caller knows what the
-//!   call was part of.
-//! - **Model aliases.** This crate sends the model string it is given. Mapping
-//!   `"audit"` onto a particular model is an application's decision about which
-//!   judgment it wants, not a transport concern.
-//! - **Conversation state, tools, agents, graphs, routing, approval,
-//!   scheduling.** Composing model calls into application behaviour is a layer
-//!   above this one, and mixing the two is what makes an HTTP client
-//!   un-embeddable.
-//! - **Trace and payload capture.** [`ChatResponse::raw`] carries the exact
-//!   JSON a non-streaming call decoded from, which is what makes a surprising
-//!   answer diagnosable. A general observer hook for streaming frames is not
-//!   here. Native Responses streaming exposes its own full events.
+//! For ordinary buffered Chat calls, [`ChatResponse::raw`] holds decoded JSON.
+//! It cannot preserve the original bytes. Checked Chat leaves it empty.
 //!
 //! ## Providers
 //!
-//! Each is behind a feature, and `default = ["openai"]`. Which client a
-//! provider gets depends only on whether its endpoint fits the common shape.
+//! Cargo enables `openai` by default.
 //!
-//! | Feature | Clients | Shape |
+//! | Feature | Clients | Protocol |
 //! |---|---|---|
-//! | `openai` | [`OpenAiClient`], [`LlamaCppClient`], [`VllmClient`], [`ZllmiClient`] | Chat Completions |
-//! | `mistral` | [`MistralClient`] | one POST URL |
-//! | `ollama` | [`OllamaClient`] | one POST URL |
-//! | `anthropic` | [`AnthropicClient`] | `x-api-key` auth |
-//! | `google` | [`GoogleClient`] | model and mode in the URL |
+//! | `openai` | `OpenAiClient`, `LlamaCppClient`, `VllmClient`, `ZllmiClient` | Chat Completions, buffered only for zLLMi |
+//! | `openai-responses` | `ResponsesClient` | Native Responses requests and events |
+//! | `mistral` | `MistralClient` | Chat Completions |
+//! | `ollama` | `OllamaClient`, `OllamaNativeClient` | Compatible Chat or native NDJSON |
+//! | `anthropic` | `AnthropicClient` | Messages |
+//! | `google` | `GoogleClient` | Gemini generateContent and streamGenerateContent |
 //!
 //! [`OpenAiClient::openai_compatible`] configures gateways and self-hosted
 //! endpoints implementing the supported Chat Completions surface. They report
@@ -106,11 +86,9 @@
 //!
 //! ## Transport
 //!
-//! HTTP is `reqwest` with `rustls`. Streaming is server-sent events, framed by
-//! `llmserde`'s own SSE parser and decoded by the provider's adapter, so the
-//! bounds that parser enforces against a hostile or broken stream apply to
-//! SSE provider here. Native Ollama uses bounded NDJSON records and requires
-//! an explicit `done: true` record.
+//! HTTP requests use `reqwest` with `rustls`. The core SSE parser bounds
+//! event framing before the provider adapter decodes each event. Native
+//! Ollama uses bounded NDJSON records and requires a final `done: true`.
 
 mod chat_completions;
 mod client;
@@ -173,12 +151,7 @@ pub use vllm::{vllm_config, VllmClient};
 #[cfg_attr(docsrs, doc(cfg(feature = "openai")))]
 pub use zllmi::ZllmiClient;
 
-/// The canonical request, response and stream types, re-exported.
-///
-/// Re-exported rather than only documented: a caller of this crate needs
-/// [`ChatRequest`] to say anything at all, and making them add
-/// `llmserde-providers` to their manifest to name the type they are already
-/// holding is friction with nothing behind it.
+/// Request, response and stream types shared with the provider adapters.
 pub use llmserde_providers::types;
 
 pub use llmserde_providers::types::{ChatRequest, ChatResponse};
@@ -201,8 +174,7 @@ pub struct WireBinding {
     pub controls: wire_controls::WireControls,
 }
 
-/// Accumulate received chunks without requiring a second dependency to name
-/// the accumulator for this client's stream values.
+/// Assemble an ordered stream of Chat chunks.
 pub use llmserde_providers::stream;
 
 #[cfg(feature = "openai-responses")]

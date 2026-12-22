@@ -1,15 +1,7 @@
-// Each test binary compiles this module separately, so a helper used by one of
-// them is dead code in the other. The alternative is splitting the harness by
-// consumer, which would duplicate the server.
+// Each integration test binary uses a different subset of the shared helpers.
 #![allow(dead_code)]
 
-//! A loopback HTTP server for the transport tests.
-//!
-//! The tests drive real sockets rather than a mocked `reqwest`, because what
-//! they are checking *is* the socket behaviour: whether an SSE event split
-//! across two packets reassembles, whether a body is read to the end, whether
-//! `Retry-After` survives. A mock that returns whole responses cannot fail any
-//! of those.
+//! Loopback HTTP server for testing fragmented frames, body limits and headers.
 
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};

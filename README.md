@@ -1,8 +1,10 @@
 # llmserde-client
 
-LLMSerde parses untrusted LLM output into typed objects with an audit report.
+Send model requests over HTTP from Rust. Use `chat` for one complete reply
+or `chat_stream` for a stream of chunks. The client handles credentials,
+timeouts, response limits and provider-specific framing.
 
-Send canonical requests to model providers over HTTP. The example inspects local configuration without sending a request or using an API key.
+[Choose a provider](#providers) · [Check transport limits](#transport) · [Try parsing a reply](https://llmserde.org/#try)
 
 ## Install
 
@@ -12,7 +14,8 @@ In a Rust project, add the [published crate](https://crates.io/crates/llmserde-c
 cargo add 'llmserde-client@=0.1.0'
 ```
 
-Save this as `src/main.rs` and run `cargo run`.
+Save this as `src/main.rs` and run `cargo run`. This checks the client
+configuration locally. No server or API key is needed.
 
 ```rust
 use llmserde_client::{OpenAiClient, ProviderClient};
@@ -30,16 +33,10 @@ fn main() {
 
 ## Calling a model
 
-The rest of the family stops one step short of a model call. [`llmserde`] makes
-JSON acceptance and SSE framing inspectable. [`llmserde-providers`] turns a canonical
-`ChatRequest` into whatever a given vendor wants to receive, and turns the
-answer back into a canonical `ChatResponse`. Neither of them speaks HTTP, and
-that is deliberate — a format layer that reaches for a socket cannot be
-audited, embedded, or compiled for a target that has no network.
-
-So anyone who reached the end of `llmserde-providers` and wanted to actually
-send the request had to write the HTTP layer themselves. This crate is that
-layer, and nothing more.
+In an async function running on Tokio, pass a `ChatRequest` to the client.
+This example sends a real request and requires `OPENAI_API_KEY` and
+`OPENAI_MODEL`. [`llmserde-providers`] handles the wire format. To parse
+structured data from the returned text, use [`llmserde`].
 
 ```rust,no_run
 use llmserde_client::{OpenAiClient, ProviderClient};
@@ -60,7 +57,7 @@ let request = ChatRequest {
 let response = client.chat(&request).await?;
 ```
 
-Streaming is the same call with a different name:
+For streaming, replace the final line with this loop.
 
 ```rust,no_run
 let mut stream = client.chat_stream(&request).await?;
@@ -70,32 +67,18 @@ while let Some(chunk) = stream.recv().await {
 }
 ```
 
-Those are the two methods of the canonical Chat API. Native Responses has its
-own methods and types, described below.
+[Native OpenAI Responses](#native-openai-responses) uses its own request and event types.
 
-## What is deliberately not here
+## Application responsibilities
 
-The boundary is the point of the crate, so it is worth stating as a list rather
-than leaving to be discovered.
+Your application selects the model, manages conversation history and decides
+whether to call tools or retry. `ClientError::should_retry` classifies failures
+and `ClientError::retry_after` exposes the provider's suggested delay. Neither
+method schedules another request.
 
-**Retry loops and backoff.** `ClientError::should_retry` classifies a failure
-and `ClientError::retry_after` reports the wait the provider asked for. Neither
-waits. How many times to retry, how long to wait, and whether the operation is
-safe to repeat at all depend on what the call was part of, and this crate does
-not know that.
-
-**Model aliases.** The model string is sent as given. Resolving `"audit"` to a
-particular model is an application deciding which judgment it wants, not a
-transport concern.
-
-**Conversation state, tools, agents, graphs, routing, approval, scheduling.**
-Composing model calls into application behaviour is a layer above this one.
-Mixing the two is exactly what makes an HTTP client impossible to embed.
-
-**Trace and payload capture.** `ChatResponse::raw` retains the parsed JSON value a
-non-streaming call decoded from (not original wire bytes), which is what makes a surprising answer
-diagnosable. There is no general observer hook for streaming frames: abstraction
-is earned by the second structurally different implementation, and the client exposes native Responses events directly.
+For ordinary buffered Chat calls, `ChatResponse::raw` retains decoded JSON.
+[Checked Chat](#checked-model-dispatch) leaves that field empty. Native
+Responses streams expose the provider's events directly.
 
 Native response types are decoded from the original response bytes before a
 `raw` JSON value is retained. This preserves their duplicate-known-field
@@ -106,25 +89,19 @@ are decoded and re-encoded during conversion: parsing that string cannot
 recover original argument bytes, duplicate members, whitespace or key order.
 Validate an already decoded value directly when source text is unavailable.
 
-The line, in one sentence: **this crate knows how to execute one model
-interaction correctly. It does not know why, when, or as part of what.**
-
 ## Providers
 
-Each is behind a feature, and `default = ["openai"]` — a caller who only talks
-to Anthropic should not be compiling the OpenAI adapter.
+Cargo enables `openai` by default. To use only Anthropic, for example,
+set `default-features = false` and `features = ["anthropic"]`.
 
-| Feature | Clients | Why it is shaped that way |
+| Feature | Clients | Protocol |
 |---|---|---|
-| `openai` | `OpenAiClient`, `LlamaCppClient`, `VllmClient` | one POST URL; provider-owned codecs |
-| `mistral` | `MistralClient` | one POST URL |
-| `ollama` | `OllamaClient` | one POST URL |
-| `anthropic` | `AnthropicClient` | authenticates with `x-api-key` |
-| `google` | `GoogleClient` | model and streaming mode live in the URL path |
-
-The first three are the same generic `ChatCompletionsClient<P>` with a different
-adapter and base URL. Only the last two need their own client, and the table
-says why.
+| `openai` | `OpenAiClient`, `LlamaCppClient`, `VllmClient`, `ZllmiClient` | Chat Completions, buffered only for zLLMi |
+| `openai-responses` | `ResponsesClient` | Native Responses requests and events |
+| `mistral` | `MistralClient` | Chat Completions |
+| `ollama` | `OllamaClient`, `OllamaNativeClient` | Compatible Chat or [native NDJSON](docs/OLLAMA_NATIVE.md) |
+| `anthropic` | `AnthropicClient` | Messages |
+| `google` | `GoogleClient` | Gemini generateContent and streamGenerateContent |
 
 `OpenAiClient::openai_compatible` configures an endpoint implementing the
 supported OpenAI Chat Completions surface, such as a gateway or self-hosted
@@ -134,10 +111,9 @@ server. Compatibility still depends on that endpoint's fields and behavior:
 let client = OpenAiClient::openai_compatible("https://openrouter.ai/api/v1")?;
 ```
 
-Endpoints configured through `OpenAiClient::openai_compatible` report `openai`
-from `wire_surface()`. That method names the contract the bytes are held to,
-not who is hosting them, which is what lets a captured payload be checked
-against the [conformance corpus].
+The `wire_surface()` method returns the codec name. Compatible endpoints
+report `openai`, even when another service hosts the model. Compare a
+captured payload with the corresponding [conformance corpus].
 
 ### Local zLLMi
 
@@ -167,8 +143,29 @@ add `.with_api_key(...)` when required. The profile reuses OpenAI Chat conversio
 including `reasoning_content` and absent-content tool replies. It adds no server
 dependency or core feature. See the [oMLX guide](docs/OMLX.md) for source-derived
 wire cases, loopback tests and the distinction between decoded replies and
-application acceptance. Live oMLX/model verification is **NOT RUN**; other oMLX
-APIs are outside this profile.
+application acceptance. Live oMLX deployments remain unverified. Coverage is limited to this Chat profile.
+
+### Hugging Face Inference Providers
+
+`OpenAiClient::hugging_face(token)` and `hugging_face_config()` configure the
+HF Chat Completions router using the existing `openai` feature. See the
+[HF guide](docs/HUGGING_FACE.md) for explicit upstream selection, HF_TOKEN,
+CLI usage and tested limits. Loopback tests cover the router. Live deployments and
+model-specific tool or schema enforcement remain unverified.
+
+### Qwen, Kimi and offline configuration
+
+`qwen_config(base_url)` / `OpenAiClient::qwen(base_url, key)` require the chosen
+Model Studio region/workspace endpoint. `kimi_config()` / `OpenAiClient::kimi(key)`
+use Moonshot's international Chat endpoint. Both reuse the `openai` feature.
+See [profile scope and loopback evidence](docs/QWEN_KIMI.md). Live checks
+remain outstanding. Client constructors reject endpoint user-info, queries, fragments,
+non-HTTP schemes and whitespace without echoing the URL in errors.
+
+`ProviderClient::configuration()` exposes optional non-header configuration
+metadata without invocation; external implementations default to unknown. It
+reports credential presence, never its value or validity. Keep secrets out of
+endpoint paths. `ResponsesConfig::configuration()` provides the native equivalent.
 
 ## Native OpenAI Responses
 
@@ -228,11 +225,9 @@ Native JSON re-serialization is not original wire-byte preservation. This
 synthetic example prints payloads for inspection; applications must choose their
 own confidential evidence storage and logging policy.
 
-This is an integration recipe, not a fix to any agent runtime. It demonstrates
-neither live provider support nor application authorization or business
-correctness.
-
-The priority launch surfaces are OpenAI Chat, OpenAI Responses and Anthropic.
+The [offline MCP host recipe](recipes/mcp-host/) demonstrates schema and type
+checks before dispatch. Both examples use synthetic responses. Applications
+remain responsible for authorization and business rules.
 
 ### Anthropic server tools and response replay
 
@@ -364,12 +359,8 @@ configured URLs because their userinfo, paths or query parameters may contain
 secrets. HTTP status errors display only the status. Explicitly call
 `ClientError::status_body()` to read the bounded, potentially sensitive diagnostic.
 
-Streaming is server-sent events, framed by `llmserde`'s own SSE parser and
-decoded by the provider's adapter. That means the bounds the parser enforces
-against a hostile or truncated stream apply to every provider here, and one pump
-serves all of them — the differences between OpenAI's `[DONE]`, Anthropic's
-typed events and Gemini's `alt=sse` are all in `llmserde-providers`, where the
-conformance corpus can check them.
+For SSE endpoints, the core parser bounds and assembles events before a
+provider adapter decodes them. Native Ollama uses NDJSON, described below.
 
 Non-streaming HTTP bodies default to a 16 MiB success limit and a 64 KiB error
 limit. Configure these independently with `ResponseLimits` and
@@ -411,50 +402,28 @@ is not a guarantee of successful generation: inspect `done_reason`/finish reason
 `OllamaClient` remains the separate OpenAI-compatible SSE surface.
 See [the native journey](docs/OLLAMA_NATIVE.md) for scope and execution status.
 
-## The family
+## Building from source
 
-| Crate | Repository | Role |
-|---|---|---|
-| [`llmserde`](https://github.com/llmserde/llmserde) | [llmserde/llmserde](https://github.com/llmserde/llmserde) | sanitization, truncation repair, SSE parsing |
-| [`llmserde-typed`](https://github.com/llmserde/llmserde-typed) | [llmserde/llmserde-typed](https://github.com/llmserde/llmserde-typed) | smallest ergonomic typed API over `llmserde` |
-| [`llmserde-providers`](https://github.com/llmserde/llmserde-providers) | [llmserde/llmserde-providers](https://github.com/llmserde/llmserde-providers) | canonical chat types and provider adapters |
-| [`llmserde-client`](https://github.com/llmserde/llmserde-client) | [llmserde/llmserde-client](https://github.com/llmserde/llmserde-client) | HTTP transport and streaming |
-| [`llmserde-jsonschema`](https://github.com/llmserde/llmserde-jsonschema) | [llmserde/llmserde-jsonschema](https://github.com/llmserde/llmserde-jsonschema) | JSON Schema generation helpers |
-| [`llmserde-cli`](https://github.com/llmserde/llmserde-cli) | [llmserde/llmserde-cli](https://github.com/llmserde/llmserde-cli) | the shell surface: model calls, repair and extraction |
-| `llmserde` (Python / Node) | [llmserde/llmserde-bindings](https://github.com/llmserde/llmserde-bindings) | PyO3 and NAPI native bindings |
+See [Contributing](CONTRIBUTING.md) for the three sibling checkouts, local
+tests and instructions for reproducing a build from pinned inputs.
 
-With this crate the family is a complete model-I/O stack:
+## Release verification scope
 
-```text
-llmserde-client      transport: send it, stream it back
-      |
-llmserde-providers   canonical types, provider conversion
-      |
-llmserde             JSON and SSE that survive a hostile response
-```
+See [release status](https://llmserde.org/launch.html) for publication
+evidence. The initial verification focused on OpenAI Chat, native Responses
+and Anthropic Messages. See [transport verification](docs/TRANSPORT-VERIFICATION.md)
+for the scope of local deployment tests.
 
-An application can be built on those three and nothing else.
+The real loopback HTTP tests include fragmented UTF-8/CRLF, event and body
+limits, clean premature EOF, timeout before and after headers, status/retry
+metadata, disabled redirects, redaction, and socket-observed cancellation with
+an idle or full bounded receiver. Native unsuccessful terminal events are
+retained as protocol data. These synthetic tests make no live-provider claim.
 
-### Working on the family locally
+## Contact
 
-The crates depend on each other through sibling `path` dependencies, so clone
-them next to one another:
-
-```bash
-mkdir llmserde-family && cd llmserde-family
-for repo in llmserde llmserde-providers llmserde-jsonschema \
-            llmserde-typed llmserde-client llmserde-cli llmserde-bindings; do
-  git clone "https://github.com/llmserde/$repo.git"
-done
-```
-
-For a build pinned to a reviewed revision, check out the client at the full
-commit SHA recorded by the consumer. Use that checkout's `release/manifest.json`
-to select the SHAs for the adjacent `llmserde`, `llmserde-providers` and
-`llmserde-jsonschema` directories. In a clean checkout, run
-`python3 scripts/ci-siblings.py --check-siblings` from `llmserde-client`
-before building the consumer with `cargo build --locked`. Cargo records the
-versions of path dependencies in the lockfile. The checkout pins their source.
+General questions go to [hello@llmserde.org](mailto:hello@llmserde.org).
+Report suspected vulnerabilities privately to [security@llmserde.org](mailto:security@llmserde.org).
 
 ## Licence
 
@@ -463,45 +432,3 @@ MIT OR Apache-2.0.
 [`llmserde`]: https://github.com/llmserde/llmserde
 [`llmserde-providers`]: https://github.com/llmserde/llmserde-providers
 [conformance corpus]: https://github.com/llmserde/llmserde-providers/tree/main/conformance
-
-
-## Release verification scope
-
-The manifest version identifies source intent, not registry availability. See
-[launch status](https://github.com/llmserde/llmserde/blob/main/docs/LAUNCH.md)
-for current publication evidence. The first-release priority is
-OpenAI Chat, native Responses and Anthropic Messages. Configurable compatible
-endpoints do not independently verify Qwen, Kimi or a gateway implementation.
-
-The real loopback HTTP tests include fragmented UTF-8/CRLF, event and body
-limits, clean premature EOF, timeout before and after headers, status/retry
-metadata, disabled redirects, redaction, and socket-observed cancellation with
-an idle or full bounded receiver. Native unsuccessful terminal events are
-retained as protocol data. These synthetic tests make no live-provider claim.
-
-### Hugging Face Inference Providers
-
-`OpenAiClient::hugging_face(token)` and `hugging_face_config()` configure the
-HF Chat Completions router using the existing `openai` feature. See the
-[HF guide](docs/HUGGING_FACE.md) for explicit upstream selection, HF_TOKEN,
-CLI usage and tested limits. Loopback evidence is available; live deployment
-checks are **NOT RUN**. Model-specific tool/schema enforcement is not implied.
-
-### Qwen, Kimi and offline configuration
-
-`qwen_config(base_url)` / `OpenAiClient::qwen(base_url, key)` require the chosen
-Model Studio region/workspace endpoint. `kimi_config()` / `OpenAiClient::kimi(key)`
-use Moonshot's international Chat endpoint. Both reuse the `openai` feature.
-See [profile scope and loopback evidence](docs/QWEN_KIMI.md); live checks remain
-NOT RUN. Client constructors reject endpoint user-info, queries, fragments,
-non-HTTP schemes and whitespace without echoing the URL in errors.
-
-`ProviderClient::configuration()` exposes optional non-header configuration
-metadata without invocation; external implementations default to unknown. It
-reports credential presence, never its value or validity. Keep secrets out of
-endpoint paths. `ResponsesConfig::configuration()` provides the native equivalent.
-
-## Contact
-
-General questions go to [hello@llmserde.org](mailto:hello@llmserde.org).
-Report suspected vulnerabilities privately to [security@llmserde.org](mailto:security@llmserde.org).

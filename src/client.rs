@@ -24,11 +24,7 @@ pub struct ClientConfiguration {
 
 /// Execute canonical chat requests against a model provider.
 ///
-/// Two methods, because there are two things a model endpoint does. Everything
-/// above them -- which model to ask, whether to retry, what to do with the
-/// answer, whether this call is one step of something larger -- belongs to the
-/// caller. A client that decided any of it would be an orchestrator, and this
-/// crate is deliberately not one.
+/// The caller controls model selection, retry policy and subsequent actions.
 #[async_trait]
 pub trait ProviderClient: Send + Sync {
     /// Send a request and wait for the complete response.
@@ -40,15 +36,11 @@ pub trait ProviderClient: Send + Sync {
     /// receiver stops the transfer.
     async fn chat_stream(&self, request: &ChatRequest) -> Result<ChatStream, ClientError>;
 
-    /// The name this client reports for itself.
-    ///
-    /// Configured, not derived: two clients can speak the same wire surface
-    /// against different deployments, and telling them apart in a log is the
-    /// whole point of the field.
+    /// Deployment name for logs. Different endpoints can use the same codec.
     fn name(&self) -> &str;
 
     /// The provider codec this client selects: `openai`, `anthropic`, `google`,
-    /// `mistral`, `llama_cpp`, `ollama`, or `vllm`.
+    /// `mistral`, `llama_cpp`, `ollama`, `ollama_native`, or `vllm`.
     ///
     /// It names the conversion surface, not merely the deployment host.
     /// Generic compatible endpoints use `openai`; the named vLLM client uses
@@ -64,11 +56,8 @@ pub trait ProviderClient: Send + Sync {
 
 /// Set the streaming flag on a copy of the request.
 ///
-/// The flag is set on the canonical request before conversion rather than on
-/// each provider's native body afterwards, so there is one place it happens.
-/// Providers that carry it in the body (OpenAI, Anthropic) get it through their
-/// own adapter; Gemini, which encodes the mode in the URL instead, ignores it,
-/// and the URL builder is what reads the mode there.
+/// Body-based adapters read this flag during conversion. Gemini encodes
+/// the mode in its URL instead.
 pub(crate) fn with_stream_flag(request: &ChatRequest, streaming: bool) -> ChatRequest {
     let mut request = request.clone();
     request.stream = Some(streaming);
